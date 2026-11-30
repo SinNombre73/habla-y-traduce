@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habla y Traduce</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: alegre, claro, sin tecnicismos
+   IDEA: un walkie-talkie amarillo: un botón grande que escucha y una tarjeta que responde
+   PICTURE: el botón de micro redondo con ondas que laten mientras hablas
+   COLOUR and TYPE: amarillo sol, tinta casi negra, azul eléctrico de acento; Fredoka + Nunito
+   LAYOUT: una columna centrada: idiomas, micro, tu frase, la traducción, historial */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#ffd23f,#17150f);
+  --ink:light-dark(#1a1712,#fff6d6);
+  --card:light-dark(#fffdf6,#25221a);
+  --soft:light-dark(#fff3c4,#332e20);
+  --line:light-dark(#1a1712,#ffd23f);
+  --blue:#2b59ff;--blue2:#1b3fd1;
+  --muted:light-dark(#6b6151,#bfb393);
+  --red:#ff4d4d;
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+.wrap{max-width:720px;margin:0 auto;padding:clamp(20px,4vw,48px) 16px 60px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.logo{width:52px;height:52px;flex:none;border-radius:16px;background:var(--ink);display:grid;place-items:center;box-shadow:4px 4px 0 var(--blue)}
+.logo svg{width:30px;height:30px}
+h1{font:700 clamp(30px,6vw,44px)/1.05 Fredoka,sans-serif;margin:0;text-wrap:balance}
+.sub{margin:2px 0 0;color:var(--muted);font-weight:600;font-size:15px}
+.card{background:var(--card);border:3px solid var(--line);border-radius:26px;box-shadow:6px 6px 0 var(--line);padding:20px}
+
+/* ---- selector de idioma ---- */
+.langs{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:end}
+.l{display:block;font-weight:800;font-size:14px;margin:0 0 6px 4px;color:var(--muted)}
+.pick{position:relative}
+.pbtn{width:100%;display:flex;align-items:center;gap:10px;background:var(--soft);color:var(--ink);border:2.5px solid var(--line);border-radius:18px;padding:8px 12px 8px 8px;min-height:58px;cursor:pointer;font:inherit;text-align:left;box-shadow:3px 3px 0 var(--line);transition:transform .12s,box-shadow .12s}
+.pbtn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--line)}
+.pbtn .nm{flex:1;line-height:1.15;overflow:hidden}
+.pbtn .nm b{display:block;font:600 18px Fredoka,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbtn .nm small{display:block;font-size:13px;color:var(--muted);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbtn .chev{flex:none;width:18px;height:18px;color:var(--blue);transition:transform .2s}
+.pick.open .chev{transform:rotate(180deg)}
+.badge{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font:700 14px Fredoka,sans-serif;color:#fff;border:2px solid var(--line);letter-spacing:.02em}
+.badge svg{width:22px;height:22px}
+.panel{position:absolute;z-index:20;top:calc(100% + 10px);left:0;width:min(340px,86vw);background:var(--card);border:3px solid var(--line);border-radius:22px;box-shadow:6px 6px 0 var(--line);padding:10px;display:none;animation:pop .16s ease-out}
+.pick.right .panel{left:auto;right:0}
+.pick.open .panel{display:block}
+@keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+.search{position:relative;margin-bottom:8px}
+.search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--muted)}
+.search input{width:100%;font:700 16px Nunito,sans-serif;color:var(--ink);background:var(--soft);border:2.5px solid var(--line);border-radius:14px;padding:11px 12px 11px 38px;min-height:46px}
+.list{max-height:300px;overflow-y:auto;display:grid;gap:3px;padding-right:2px}
+.opt{display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:14px;cursor:pointer;border:2px solid transparent}
+.opt .badge{width:34px;height:34px;border-radius:10px;font-size:12px}
+.opt .nm{flex:1;line-height:1.15}
+.opt .nm b{display:block;font-weight:800}
+.opt .nm small{color:var(--muted);font-weight:700;font-size:13px}
+.opt.act{background:var(--soft);border-color:var(--line)}
+.opt.sel::after{content:"";width:20px;height:20px;flex:none;background:var(--blue);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E") center/contain no-repeat}
+.grp{font-size:12px;font-weight:800;color:var(--muted);margin:6px 8px 2px}
+.none{padding:14px;text-align:center;color:var(--muted);font-weight:700}
+
+.btn{font:800 16px Nunito,sans-serif;border:2.5px solid var(--line);border-radius:16px;min-height:48px;padding:0 18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--card);color:var(--ink);box-shadow:3px 3px 0 var(--line);transition:transform .12s,box-shadow .12s,background .2s}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--line)}
+.btn:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--line)}
+.btn:focus-visible,.pbtn:focus-visible,textarea:focus-visible,.mic:focus-visible,.search input:focus-visible{outline:4px solid var(--blue);outline-offset:3px}
+.btn svg{width:20px;height:20px}
+.btn.primary{background:var(--blue);color:#fff}
+.btn.primary:hover{background:var(--blue2)}
+.swap{width:50px;height:50px;padding:0;border-radius:50%;margin-bottom:4px}
+.swap svg{transition:transform .35s}
+.swap.spin svg{transform:rotate(180deg)}
+
+.stage{display:grid;place-items:center;padding:30px 0 18px;position:relative}
+.mic{position:relative;width:150px;height:150px;border-radius:50%;border:4px solid var(--line);background:var(--blue);color:#fff;cursor:pointer;display:grid;place-items:center;box-shadow:7px 7px 0 var(--line);transition:transform .15s,background .25s,box-shadow .15s;z-index:1}
+.mic:hover{transform:scale(1.04)}
+.mic:active{transform:scale(.97);box-shadow:3px 3px 0 var(--line)}
+.mic svg{width:62px;height:62px}
+.mic.on{background:var(--red)}
+.ring{position:absolute;width:150px;height:150px;border-radius:50%;border:4px solid var(--red);opacity:0;pointer-events:none}
+.listening .ring{animation:pulse 1.6s ease-out infinite}
+.listening .ring:nth-child(2){animation-delay:.5s}
+.listening .ring:nth-child(3){animation-delay:1s}
+@keyframes pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.9);opacity:0}}
+.hint{text-align:center;font:600 20px Fredoka,sans-serif;margin:6px 0 0;min-height:30px}
+.hint small{display:block;font:600 14px Nunito,sans-serif;color:var(--muted)}
+
+.help{display:none;margin-top:16px;background:var(--soft);border:2.5px solid var(--line);border-radius:18px;padding:14px 16px;font-weight:600;font-size:15.5px}
+.help.show{display:block}
+.help b.t{display:block;font:600 18px Fredoka,sans-serif;margin-bottom:4px}
+.help ol{margin:6px 0 0;padding-left:20px}
+.help li{margin:4px 0}
+kbd{font:800 14px Nunito,sans-serif;background:var(--card);border:2px solid var(--line);border-bottom-width:4px;border-radius:8px;padding:1px 7px;white-space:nowrap}
+
+.box{margin-top:18px}
+.boxhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;min-height:48px}
+.tag{font:700 14px Nunito,sans-serif;background:var(--ink);color:var(--bg);padding:4px 12px;border-radius:99px}
+.tag em{font-style:normal;opacity:.75;font-weight:600}
+textarea{width:100%;min-height:110px;resize:vertical;font:600 18px/1.5 Nunito,sans-serif;color:var(--ink);background:var(--soft);border:2.5px solid var(--line);border-radius:18px;padding:14px 16px}
+textarea::placeholder{color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.row .grow{flex:1 1 180px}
+.result{min-height:110px;font:600 22px/1.45 Fredoka,sans-serif;background:var(--blue);color:#fff;border:2.5px solid var(--line);border-radius:18px;padding:16px 18px;word-wrap:break-word;white-space:pre-wrap}
+.result.empty{font:600 17px Nunito,sans-serif;color:#dfe6ff}
+.result.loading{opacity:.85}
+.icon{width:48px;padding:0}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120px);background:var(--ink);color:var(--bg);font-weight:800;padding:12px 20px;border-radius:14px;transition:transform .3s;z-index:30;max-width:90vw;text-align:center}
+.toast.show{transform:translateX(-50%) translateY(0)}
+
+h2{font:700 22px Fredoka,sans-serif;margin:30px 0 12px;display:flex;justify-content:space-between;align-items:center}
+h2 button{font:700 14px Nunito,sans-serif;background:none;border:0;color:var(--ink);text-decoration:underline;cursor:pointer;min-height:44px}
+.hist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.hist li{background:var(--card);border:2.5px solid var(--line);border-radius:18px;padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer}
+.hist li:hover{background:var(--soft)}
+.hist .t{flex:1}
+.hist .o{font-size:14px;color:var(--muted);font-weight:700}
+.hist .d{font-weight:800}
+.hist .pair{flex:none;font:700 12px Nunito;background:var(--blue);color:#fff;border-radius:8px;padding:3px 7px}
+.emptyh{opacity:.7;font-weight:600}
+footer{margin-top:30px;font-size:13px;opacity:.75;text-align:center;font-weight:600}
+
+@media(max-width:600px){
+  .langs{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px}
+  .pbtn{gap:7px;padding:6px 8px 6px 6px}
+  .pbtn .badge{width:34px;height:34px;font-size:12px}
+  .pbtn .nm b{font-size:16px}
+  .pbtn .chev{display:none}
+  .swap{width:44px;height:44px}
+  .mic,.ring{width:128px;height:128px}
+  .result{font-size:20px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#ffd23f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9M8.5 3v2M6 5c.5 3 2.5 5.5 5.5 7M11 5c-.6 3.5-3 6.5-6.5 8"/><path d="M13 21l4-10 4 10M14.5 17.5h5"/></svg>
+    </div>
+    <div>
+      <h1>Habla y Traduce</h1>
+      <p class="sub">Pulsa el micro, habla, y te lo digo en otro idioma</p>
+    </div>
+  </header>
+
+  <main class="card">
+    <div class="langs">
+      <div><span class="l">Yo hablo</span><div class="pick" id="pFrom"></div></div>
+      <button class="btn swap" id="swap" title="Intercambiar idiomas" aria-label="Intercambiar idiomas">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>
+      </button>
+      <div><span class="l">Traducir a</span><div class="pick right" id="pTo"></div></div>
+    </div>
+
+    <div class="stage" id="stage">
+      <span class="ring"></span><span class="ring"></span><span class="ring"></span>
+      <button class="mic" id="mic" aria-label="Empezar a hablar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3.5M8.5 21.5h7"/></svg>
+      </button>
+    </div>
+    <p class="hint" id="hint">Toca para hablar<small>o escribe abajo: traduzco mientras escribes</small></p>
+
+    <div class="help" id="help">
+      <b class="t">El micrófono del navegador no está disponible aquí</b>
+      <span id="helpWhy">Chrome no deja reconocer la voz cuando la web se abre como archivo desde tu carpeta.</span>
+      <ol>
+        <li><b>Solución rápida:</b> haz clic en el cuadro de texto de abajo y pulsa <kbd>Windows</kbd> + <kbd>H</kbd>. Se abre el dictado de Windows: habla y el texto aparece y se traduce solo.</li>
+        <li><b>Solución definitiva:</b> abrir la web desde una dirección de internet (https). Así el botón del micro funciona directamente.</li>
+      </ol>
+    </div>
+
+    <div class="box">
+      <div class="boxhead"><span class="tag" id="fromTag">Español</span></div>
+      <textarea id="src" placeholder="Habla o escribe aquí…"></textarea>
+      <div class="row">
+        <button class="btn primary grow" id="go">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          Traducir
+        </button>
+        <button class="btn" id="clear">Borrar</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="boxhead">
+        <span class="tag" id="toTag">Inglés</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn icon" id="speak" title="Escuchar" aria-label="Escuchar traducción">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/></svg>
+          </button>
+          <button class="btn icon" id="copy" title="Copiar" aria-label="Copiar traducción">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 012-2h8"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="result empty" id="out" aria-live="polite">La traducción saldrá aquí</div>
+    </div>
+  </main>
+
+  <h2>Últimas traducciones <button id="clearH">Vaciar</button></h2>
+  <ul class="hist" id="hist"></ul>
+
+  <footer>Funciona mejor en Google Chrome o Microsoft Edge, con internet.</footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+/* código, voz, nombre, nombre nativo, color, popular */
+const LANGS=[
+  ["es","es-ES","Español","Español","#e63946",1],["en","en-US","Inglés","English","#2b59ff",1],
+  ["fr","fr-FR","Francés","Français","#3a86ff",1],["de","de-DE","Alemán","Deutsch","#1a1712",1],
+  ["it","it-IT","Italiano","Italiano","#2a9d8f",1],["pt","pt-PT","Portugués","Português","#06a77d",1],
+  ["ca","ca-ES","Catalán","Català","#f4a300",1],
+  ["eu","eu-ES","Euskera","Euskara","#c1121f"],["gl","gl-ES","Gallego","Galego","#4895ef"],
+  ["ru","ru-RU","Ruso","Русский","#6a4c93"],["zh-CN","zh-CN","Chino","中文","#d62828"],
+  ["ja","ja-JP","Japonés","日本語","#ef476f"],["ko","ko-KR","Coreano","한국어","#3d5a80"],
+  ["ar","ar-SA","Árabe","العربية","#2d6a4f"],["hi","hi-IN","Hindi","हिन्दी","#f77f00"],
+  ["nl","nl-NL","Neerlandés","Nederlands","#ff7b00"],["tr","tr-TR","Turco","Türkçe","#e5383b"],
+  ["pl","pl-PL","Polaco","Polski","#bc4749"],["ro","ro-RO","Rumano","Română","#0077b6"],
+  ["uk","uk-UA","Ucraniano","Українська","#0096c7"],["el","el-GR","Griego","Ελληνικά","#277da1"],
+  ["sv","sv-SE","Sueco","Svenska","#118ab2"],["no","nb-NO","Noruego","Norsk","#9d0208"],
+  ["da","da-DK","Danés","Dansk","#c9184a"],["fi","fi-FI","Finés","Suomi","#4361ee"],
+  ["cs","cs-CZ","Checo","Čeština","#3f37c9"],["hu","hu-HU","Húngaro","Magyar","#588157"],
+  ["he","he-IL","Hebreo","עברית","#1d3557"],["id","id-ID","Indonesio","Bahasa Indonesia","#e76f51"],
+  ["vi","vi-VN","Vietnamita","Tiếng Việt","#bc6c25"],["th","th-TH","Tailandés","ไทย","#5a189a"],
+  ["fa","fa-IR","Persa","فارسی","#386641"],["la","it-IT","Latín","Latina","#7f5539"]
+];
+const AUTO=["auto","","Detectar idioma","Lo adivino yo","#1a1712"];
+const $=id=>document.getElementById(id);
+const src=$("src"),out=$("out"),mic=$("mic"),stage=$("stage"),hint=$("hint");
+const info=c=>c==="auto"?AUTO:LANGS.find(l=>l[0]===c);
+const norm=s=>s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+const state={from:store.get("from","es"),to:store.get("to","en"),detected:null};
+if(!info(state.from))state.from="es";if(!info(state.to)||state.to==="auto")state.to="en";
+let history=store.get("hist",[]),lastText="",lastSaved="";
+
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("show"),2400)}
+function setHint(main,small){hint.textContent=main;if(small){const s=document.createElement("small");s.textContent=small;hint.append(s)}}
+const wand='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L15 9M13 4v3M18 6l-2 2M20 11h-3M9 4l1 2"/></svg>';
+function badge(l){const b=document.createElement("span");b.className="badge";b.style.background=l[4];if(l[0]==="auto")b.innerHTML=wand;else b.textContent=l[0].slice(0,2).toUpperCase();return b}
+function names(l,extra){const n=document.createElement("span");n.className="nm";const b=document.createElement("b");b.textContent=l[2];const s=document.createElement("small");s.textContent=extra||l[3];n.append(b,s);return n}
+
+/* ---------- Selector bonito con buscador ---------- */
+const pickers=[];
+function makePicker(el,key,withAuto){
+  const btn=document.createElement("button");btn.type="button";btn.className="pbtn";btn.setAttribute("aria-haspopup","listbox");
+  const panel=document.createElement("div");panel.className="panel";
+  panel.innerHTML='<div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" placeholder="Buscar idioma…" autocomplete="off"></div><div class="list" role="listbox"></div>';
+  el.append(btn,panel);
+  const input=panel.querySelector("input"),list=panel.querySelector(".list");
+  let items=[],act=0;
+  function drawBtn(){
+    btn.innerHTML="";const l=info(state[key]);
+    let extra=l[3];
+    if(l[0]==="auto"&&state.detected)extra="Detectado: "+info(state.detected)[2];
+    btn.append(badge(l),names(l,extra));
+    btn.insertAdjacentHTML("beforeend",'<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>');
+  }
+  function drawList(){
+    const q=norm(input.value.trim());list.innerHTML="";
+    let pool=(withAuto?[AUTO]:[]).concat(LANGS);
+    if(q)pool=pool.filter(l=>norm(l[2]).includes(q)||norm(l[3]).includes(q)||l[0].startsWith(q));
+    items=pool;act=Math.max(0,pool.findIndex(l=>l[0]===state[key]));if(q)act=0;
+    if(!pool.length){list.innerHTML='<div class="none">No encuentro ese idioma</div>';return}
+    const add=(t)=>{const g=document.createElement("div");g.className="grp";g.textContent=t;list.append(g)};
+    pool.forEach((l,i)=>{
+      if(!q&&i===(withAuto?1:0))add("Más usados");
+      if(!q&&l[5]===undefined&&l[0]!=="auto"&&(!pool[i-1]||pool[i-1][5]))add("Todos los idiomas");
+      const o=document.createElement("div");o.className="opt";o.setAttribute("role","option");o.dataset.i=i;
+      if(l[0]===state[key])o.classList.add("sel");
+      o.append(badge(l),names(l));
+      o.addEventListener("mousedown",e=>{e.preventDefault();choose(l[0])});
+      o.addEventListener("mousemove",()=>{if(act!==i){act=i;mark()}});
+      list.append(o);
+    });
+    mark();
+  }
+  function mark(){list.querySelectorAll(".opt").forEach(o=>{const on=+o.dataset.i===act;o.classList.toggle("act",on);if(on)o.scrollIntoView({block:"nearest"})})}
+  function open(){pickers.forEach(p=>p!==api&&p.close());el.classList.add("open");input.value="";drawList();setTimeout(()=>input.focus(),20)}
+  function close(){el.classList.remove("open")}
+  function choose(c){
+    if(key==="to"&&c===state.from&&c!=="auto"){state.from=state.to}
+    if(key==="from"&&c===state.to){state.to=state.from==="auto"?(state.detected||"en"):state.from;if(state.to===c)state.to=c==="en"?"es":"en"}
+    state[key]=c;if(key==="from"&&c!=="auto")state.detected=null;
+    close();refresh();btn.focus();
+    if(src.value.trim())translate(false);
+  }
+  btn.addEventListener("click",()=>el.classList.contains("open")?close():open());
+  input.addEventListener("input",drawList);
+  input.addEventListener("keydown",e=>{
+    if(e.key==="ArrowDown"){e.preventDefault();act=Math.min(items.length-1,act+1);mark()}
+    else if(e.key==="ArrowUp"){e.preventDefault();act=Math.max(0,act-1);mark()}
+    else if(e.key==="Enter"){e.preventDefault();if(items[act])choose(items[act][0])}
+    else if(e.key==="Escape"){close();btn.focus()}
+  });
+  const api={drawBtn,close,el};pickers.push(api);return api;
+}
+makePicker($("pFrom"),"from",true);makePicker($("pTo"),"to",false);
+document.addEventListener("mousedown",e=>pickers.forEach(p=>{if(!p.el.contains(e.target))p.close()}));
+
+function refresh(){
+  pickers.forEach(p=>p.drawBtn());
+  const f=info(state.from),ft=$("fromTag");
+  ft.textContent=state.from==="auto"?(state.detected?info(state.detected)[2]+" ":"Detectar idioma"):f[2];
+  if(state.from==="auto"&&state.detected){const e=document.createElement("em");e.textContent="(detectado)";ft.append(e)}
+  $("toTag").textContent=info(state.to)[2];
+  store.set("from",state.from);store.set("to",state.to);
+}
+refresh();
+
+/* ---------- Traducción ---------- */
+async function viaGoogle(text,sl,tl){
+  const u=`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(text)}`;
+  const r=await fetch(u);if(!r.ok)throw new Error("g");
+  const d=await r.json();return{text:d[0].map(x=>x[0]).join(""),det:d[2]};
+}
+async function viaMyMemory(text,sl,tl){
+  const u=`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(sl==="auto"?"autodetect":sl)}|${encodeURIComponent(tl)}`;
+  const r=await fetch(u);if(!r.ok)throw new Error("m");
+  const d=await r.json();return{text:d.responseData.translatedText,det:null};
+}
+let reqId=0;
+async function translate(save=true){
+  const text=src.value.trim();
+  if(!text){if(save)toast("Primero di o escribe algo");return}
+  const id=++reqId;
+  if(state.from===state.to){showOut(text);return}
+  out.classList.add("loading");if(out.classList.contains("empty"))out.textContent="Traduciendo…";
+  let res=null;
+  try{res=await viaGoogle(text,state.from,state.to)}
+  catch(e){try{res=await viaMyMemory(text,state.from,state.to)}catch(e2){}}
+  if(id!==reqId)return;
+  out.classList.remove("loading");
+  if(!res||!res.text){out.className="result empty";out.textContent="No he podido traducir. Revisa tu conexión a internet e inténtalo otra vez.";return}
+  if(state.from==="auto"&&res.det){const d=LANGS.find(l=>l[0]===res.det||l[0].split("-")[0]===res.det.split("-")[0]);state.detected=d?d[0]:null;refresh()}
+  showOut(res.text);
+  if(save&&text!==lastSaved){
+    lastSaved=text;
+    history.unshift({o:text,d:res.text,f:state.from==="auto"?(state.detected||"auto"):state.from,t:state.to});
+    history=history.slice(0,8);store.set("hist",history);drawHist();
+    speak();
+  }
+}
+function showOut(t){lastText=t;out.className="result";out.textContent=t}
+let typeT;
+src.addEventListener("input",()=>{clearTimeout(typeT);typeT=setTimeout(()=>translate(false),650)});
+
+/* ---------- Voz que lee ---------- */
+const spBtn=$("speak"),spIcon=spBtn.innerHTML;
+const stopIcon='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+function speakUI(on){spBtn.innerHTML=on?stopIcon:spIcon;spBtn.classList.toggle("primary",on);spBtn.setAttribute("aria-label",on?"Parar":"Escuchar traducción");spBtn.title=on?"Parar":"Escuchar"}
+function stopSpeak(){if("speechSynthesis" in window)speechSynthesis.cancel();speakUI(false)}
+function toggleSpeak(){if("speechSynthesis" in window&&(speechSynthesis.speaking||speechSynthesis.pending))stopSpeak();else speak()}
+function speak(){
+  if(!lastText){toast("Aún no hay traducción");return}
+  if(!("speechSynthesis" in window)){toast("Tu navegador no puede leer en voz alta");return}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(lastText);
+  u.onstart=()=>speakUI(true);u.onend=()=>speakUI(false);u.onerror=()=>speakUI(false);
+  const lang=info(state.to)[1];u.lang=lang;u.rate=.95;
+  const v=speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").toLowerCase().startsWith(lang.slice(0,2).toLowerCase()));
+  if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+
+/* ---------- Micrófono ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const isFile=location.protocol==="file:";
+let rec=null,listening=false,finalText="",failed=false;
+function showHelp(why){
+  const h=$("help");if(why)$("helpWhy").textContent=why;h.classList.add("show");
+  src.focus();setHint("Usa Windows + H para dictar","haz clic en el cuadro de texto y pulsa esas dos teclas");
+}
+function start(){
+  stopSpeak();
+  rec=new SR();
+  const lang=state.from==="auto"?info(state.detected||"es")[1]:info(state.from)[1];
+  rec.lang=lang;rec.interimResults=true;rec.continuous=false;
+  finalText="";failed=false;
+  rec.onstart=()=>{listening=true;mic.classList.add("on");stage.classList.add("listening");mic.setAttribute("aria-label","Parar");setHint("Te escucho…","toca otra vez para parar")};
+  rec.onresult=e=>{
+    let interim="";
+    for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalText+=t;else interim+=t}
+    src.value=(finalText+interim).trim();
+  };
+  rec.onerror=e=>{
+    failed=true;
+    if(e.error==="network"){showHelp(isFile?"Chrome no deja reconocer la voz cuando la web se abre como archivo desde tu carpeta (por eso dice que falta internet aunque lo tengas).":"Este navegador no puede conectar con el servicio de voz. Prueba en Google Chrome o Microsoft Edge.")}
+    else if(e.error==="not-allowed"||e.error==="service-not-allowed"){isFile?showHelp():toast("Necesito permiso para usar el micrófono")}
+    else if(e.error==="no-speech")toast("No he oído nada, prueba otra vez");
+    else if(e.error==="audio-capture")toast("No encuentro ningún micrófono conectado");
+  };
+  rec.onend=()=>{
+    listening=false;mic.classList.remove("on");stage.classList.remove("listening");mic.setAttribute("aria-label","Empezar a hablar");
+    if(!failed)setHint("Toca para hablar","o escribe abajo: traduzco mientras escribes");
+    if(src.value.trim()&&!failed)translate(true);
+  };
+  try{rec.start()}catch(e){showHelp()}
+}
+mic.addEventListener("click",()=>{
+  if(!SR){showHelp("Este navegador no permite hablarle a una web. Usa Google Chrome o Microsoft Edge.");return}
+  listening?rec.stop():start();
+});
+
+/* ---------- Botones ---------- */
+$("go").addEventListener("click",()=>{lastSaved="";translate(true)});
+src.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();clearTimeout(typeT);translate(true)}});
+$("clear").addEventListener("click",()=>{src.value="";lastText="";if(state.from==="auto"){state.detected=null;refresh()}out.className="result empty";out.textContent="La traducción saldrá aquí";src.focus()});
+spBtn.addEventListener("click",toggleSpeak);
+$("copy").addEventListener("click",async()=>{
+  if(!lastText){toast("Aún no hay traducción");return}
+  try{await navigator.clipboard.writeText(lastText);toast("¡Copiado!")}catch(e){toast("No se ha podido copiar")}
+});
+$("swap").addEventListener("click",()=>{
+  $("swap").classList.toggle("spin");
+  const nf=state.to,nt=state.from==="auto"?(state.detected||"es"):state.from;
+  state.from=nf;state.to=nt;state.detected=null;refresh();
+  if(lastText){const o=src.value;src.value=lastText;showOut(o)}
+});
+
+/* ---------- Historial ---------- */
+function drawHist(){
+  const h=$("hist");h.innerHTML="";
+  if(!history.length){const p=document.createElement("p");p.className="emptyh";p.textContent="Aquí verás tus últimas frases traducidas.";h.append(p);return}
+  history.forEach(it=>{
+    const li=document.createElement("li");
+    const p=document.createElement("span");p.className="pair";p.textContent=`${it.f.slice(0,2).toUpperCase()} → ${it.t.slice(0,2).toUpperCase()}`;
+    const t=document.createElement("div");t.className="t";
+    const o=document.createElement("div");o.className="o";o.textContent=it.o;
+    const d=document.createElement("div");d.className="d";d.textContent=it.d;
+    t.append(o,d);li.append(p,t);
+    li.addEventListener("click",()=>{if(info(it.f))state.from=it.f;state.to=it.t;state.detected=null;refresh();src.value=it.o;showOut(it.d);speak();window.scrollTo({top:0,behavior:"smooth"})});
+    h.append(li);
+  });
+}
+$("clearH").addEventListener("click",()=>{history=[];store.set("hist",history);drawHist()});
+drawHist();
+if("speechSynthesis" in window)speechSynthesis.getVoices();
+}
+</script>
+</body>
+</html>
