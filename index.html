@@ -84,7 +84,7 @@ h1{font:700 clamp(30px,6vw,44px)/1.05 Fredoka,sans-serif;margin:0}
 .listening .ring:nth-child(2){animation-delay:.5s}
 .listening .ring:nth-child(3){animation-delay:1s}
 @keyframes pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.9);opacity:0}}
-.status{text-align:center;font:600 19px Fredoka,sans-serif;margin:8px 0 0;min-height:28px}
+.status{text-align:center;font:600 21px Fredoka,sans-serif;margin:8px 0 0;min-height:28px}
 .bar{width:200px;height:10px;margin:8px auto 0;border:2px solid var(--line);border-radius:99px;overflow:hidden;display:none}
 .bar.show{display:block}
 .bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .2s}
@@ -150,7 +150,7 @@ h2 button{font:700 14px Nunito,sans-serif;background:none;border:0;color:var(--i
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3.5M8.5 21.5h7"/></svg>
       </button>
     </div>
-    <p class="status" id="status"></p>
+    <p class="status" id="status">Toca para hablar</p>
     <div class="bar" id="bar"><i></i></div>
 
     <div class="box">
@@ -222,7 +222,8 @@ if(!info(state.from))state.from="es";if(!info(state.to)||state.to==="auto")state
 let history=store.get("hist",[]),lastText="",lastSaved="";
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("show"),2600)}
-function setStatus(t){statusEl.textContent=t||""}
+const IDLE="Toca para hablar";
+function setStatus(t){statusEl.textContent=t||IDLE}
 function setBar(p){if(p==null){bar.classList.remove("show");return}bar.classList.add("show");bar.firstChild.style.width=Math.round(p)+"%"}
 const wand='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L15 9M13 4v3M18 6l-2 2M20 11h-3M9 4l1 2"/></svg>';
 function badge(l){const b=document.createElement("span");b.className="badge";b.style.background=l[4];if(l[0]==="auto")b.innerHTML=wand;else b.textContent=l[0].slice(0,2).toUpperCase();return b}
@@ -370,7 +371,7 @@ function nativeStart(){
   rec=new SR();
   rec.lang=state.from==="auto"?info(state.detected||"es")[1]:info(state.from)[1];
   rec.interimResults=true;rec.continuous=true;
-  rec.onstart=()=>{mode="listening";micUI();setStatus("Escuchando…")};
+  rec.onstart=()=>{mode="listening";micUI();setStatus("Te escucho… toca para parar")};
   rec.onresult=e=>{
     let interim="";
     for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)finalText+=t+" ";else interim+=t}
@@ -393,27 +394,39 @@ function nativeStop(){wantListen=false;try{rec.stop()}catch(e){}}
 
 /* Motor 2 */
 let asrPromise=null,mediaRec=null,chunks=[],streamRef=null;
+async function pickModel(){
+  try{if(navigator.gpu){const a=await navigator.gpu.requestAdapter();if(a)return{id:"onnx-community/whisper-small",opt:{device:"webgpu",dtype:{encoder_model:"fp32",decoder_model_merged:"q4"}}}}}catch(e){}
+  return{id:"Xenova/whisper-base",opt:{dtype:"q8"}};
+}
 function loadASR(){
   if(asrPromise)return asrPromise;
   const files={};
-  asrPromise=import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2").then(T=>{
+  const progress=p=>{
+    if(p.status==="progress"&&p.total){files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const k in files){a+=files[k][0];b+=files[k][1]}
+      if(mode!=="listening")setStatus("Preparando la voz… "+Math.round(a/b*100)+"%");setBar(a/b*100)}
+  };
+  asrPromise=(async()=>{
+    const T=await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2");
     T.env.allowLocalModels=false;
-    return T.pipeline("automatic-speech-recognition","Xenova/whisper-base",{dtype:"q8",progress_callback:p=>{
-      if(p.status==="progress"&&p.total){files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const k in files){a+=files[k][0];b+=files[k][1]}
-        if(mode!=="listening"){setStatus("Preparando la voz… "+Math.round(a/b*100)+"%")}setBar(a/b*100)}
-    }})})
-  .then(x=>{setBar(null);if(mode==="idle")setStatus("");return x}).catch(e=>{asrPromise=null;setBar(null);throw e});
+    const m=await pickModel();
+    let asr;
+    try{asr=await T.pipeline("automatic-speech-recognition",m.id,{...m.opt,progress_callback:progress})}
+    catch(e){asr=await T.pipeline("automatic-speech-recognition","Xenova/whisper-base",{dtype:"q8",progress_callback:progress})}
+    try{await asr(new Float32Array(16000),{task:"transcribe"})}catch(e){}
+    setBar(null);if(mode==="idle")setStatus(IDLE);
+    return asr;
+  })().catch(e=>{asrPromise=null;setBar(null);if(mode==="idle")setStatus(IDLE);throw e});
   return asrPromise;
 }
 async function whisperStart(){
   if(!navigator.mediaDevices||!window.MediaRecorder){toast("Este navegador no deja usar el micrófono");return}
-  try{streamRef=await navigator.mediaDevices.getUserMedia({audio:true})}
+  try{streamRef=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}
   catch(e){toast("Permite el micrófono para poder hablar");return}
   loadASR().catch(()=>{});
   chunks=[];mediaRec=new MediaRecorder(streamRef);
   mediaRec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   mediaRec.onstop=whisperProcess;
-  mediaRec.start();mode="listening";micUI();setStatus("Escuchando…");
+  mediaRec.start();mode="listening";micUI();setStatus("Te escucho… toca para parar");
 }
 function whisperStop(){try{mediaRec.stop()}catch(e){}streamRef&&streamRef.getTracks().forEach(t=>t.stop())}
 async function whisperProcess(){
