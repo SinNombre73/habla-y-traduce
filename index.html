@@ -393,9 +393,9 @@ function nativeStart(){
 function nativeStop(){wantListen=false;try{rec.stop()}catch(e){}}
 
 /* Motor 2 */
-let asrPromise=null,mediaRec=null,chunks=[],streamRef=null;
+let asrPromise=null,streamRef=null;
 async function pickModel(){
-  try{if(navigator.gpu){const a=await navigator.gpu.requestAdapter();if(a)return{id:"onnx-community/whisper-small",opt:{device:"webgpu",dtype:{encoder_model:"fp32",decoder_model_merged:"q4"}}}}}catch(e){}
+  try{if(navigator.gpu){const a=await navigator.gpu.requestAdapter();if(a)return{id:"onnx-community/whisper-large-v3-turbo",opt:{device:"webgpu",dtype:{encoder_model:"fp16",decoder_model_merged:"q4"}}}}}catch(e){}
   return{id:"Xenova/whisper-base",opt:{dtype:"q8"}};
 }
 function loadASR(){
@@ -418,31 +418,56 @@ function loadASR(){
   })().catch(e=>{asrPromise=null;setBar(null);if(mode==="idle")setStatus(IDLE);throw e});
   return asrPromise;
 }
+let actx=null,proc=null,srcNode=null,pcm=[],inRate=48000,peakSeen=0;
 async function whisperStart(){
-  if(!navigator.mediaDevices||!window.MediaRecorder){toast("Este navegador no deja usar el micrófono");return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast("Este navegador no deja usar el micrófono");return}
   try{streamRef=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}
   catch(e){toast("Permite el micrófono para poder hablar");return}
   loadASR().catch(()=>{});
-  chunks=[];mediaRec=new MediaRecorder(streamRef);
-  mediaRec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  mediaRec.onstop=whisperProcess;
-  mediaRec.start();mode="listening";micUI();setStatus("Te escucho… toca para parar");
+  actx=new (window.AudioContext||window.webkitAudioContext)();
+  inRate=actx.sampleRate;pcm=[];peakSeen=0;
+  srcNode=actx.createMediaStreamSource(streamRef);
+  proc=actx.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=e=>{
+    const d=e.inputBuffer.getChannelData(0);pcm.push(new Float32Array(d));
+    let sum=0,pk=0;for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);sum+=v*v;if(v>pk)pk=v}
+    if(pk>peakSeen)peakSeen=pk;
+    const lvl=Math.min(1,Math.sqrt(sum/d.length)*8);
+    mic.style.transform="scale("+(1+lvl*.12).toFixed(3)+")";
+  };
+  srcNode.connect(proc);proc.connect(actx.destination);
+  mode="listening";micUI();setStatus("Te escucho… toca para parar");
 }
-function whisperStop(){try{mediaRec.stop()}catch(e){}streamRef&&streamRef.getTracks().forEach(t=>t.stop())}
+function whisperStop(){
+  try{proc&&proc.disconnect();srcNode&&srcNode.disconnect()}catch(e){}
+  streamRef&&streamRef.getTracks().forEach(t=>t.stop());
+  try{actx&&actx.close()}catch(e){}
+  mic.style.transform="";
+  whisperProcess();
+}
+function toMono16k(chunks,rate){
+  let n=0;for(const c of chunks)n+=c.length;
+  const all=new Float32Array(n);let o=0;for(const c of chunks){all.set(c,o);o+=c.length}
+  if(rate===16000)return all;
+  const ratio=rate/16000,len=Math.floor(n/ratio),out16=new Float32Array(len);
+  for(let i=0;i<len;i++){const st=Math.floor(i*ratio),en=Math.min(n,Math.floor((i+1)*ratio));let s=0;for(let j=st;j<en;j++)s+=all[j];out16[i]=s/Math.max(1,en-st)}
+  return out16;
+}
+const JUNK=/(amara\.org|subt[ií]tulos|gracias por ver|suscr[ií]bete|thanks for watching|thank you for watching|^\s*[\.\,¡!¿?♪\s]*$)/i;
 async function whisperProcess(){
   mode="working";micUI();setStatus("Pasando a texto…");
   try{
-    const blob=new Blob(chunks,{type:mediaRec.mimeType||"audio/webm"});
-    const ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});
-    const buf=await ctx.decodeAudioData(await blob.arrayBuffer());ctx.close();
-    const audio=buf.getChannelData(0);
-    if(audio.length<8000){toast("No he oído nada");return}
+    const audio=toMono16k(pcm,inRate);pcm=[];
+    if(audio.length<8000){toast("Muy corto: habla un poco más");return}
+    if(peakSeen<0.02){toast("No me llega sonido del micrófono. Cierra el micro en otras apps (como Claude) y prueba otra vez");return}
+    let pk=0;for(let i=0;i<audio.length;i++){const v=Math.abs(audio[i]);if(v>pk)pk=v}
+    if(pk>0&&pk<0.9){const g=Math.min(10,0.9/pk);for(let i=0;i<audio.length;i++)audio[i]*=g}
     const asr=await loadASR();setStatus("Pasando a texto…");
     const opt={task:"transcribe",chunk_length_s:30,stride_length_s:5};
     const wl=state.from==="auto"?null:info(state.from)[6];if(wl)opt.language=wl;
     const r=await asr(audio,opt);
     const text=(r.text||"").trim();
-    if(!text){toast("No he oído nada");return}
+    if(!text||JUNK.test(text)){toast("No te he entendido, prueba otra vez más cerca del micro");return}
     src.value=(src.value.trim()?src.value.trim()+" ":"")+text;
     await translate(true);
   }catch(e){toast("No he podido reconocer la voz. Revisa la conexión")}
